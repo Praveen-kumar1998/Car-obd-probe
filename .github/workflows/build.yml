@@ -1,0 +1,45 @@
+name: Build APK from zip
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unzip the project
+        run: |
+          ZIP=$(ls *.zip 2>/dev/null | head -n 1)
+          if [ -z "$ZIP" ]; then echo "No .zip file found at the top of the repo"; exit 1; fi
+          echo "Using $ZIP"
+          rm -rf unzipped && mkdir unzipped
+          unzip -q -o "$ZIP" -d unzipped
+          SETTINGS=$(find unzipped \( -name settings.gradle.kts -o -name settings.gradle \) -not -path "*/build/*" | head -n 1)
+          if [ -z "$SETTINGS" ]; then echo "No settings.gradle(.kts) inside $ZIP"; exit 1; fi
+          echo "PROJECT_DIR=$(dirname "$SETTINGS")" >> "$GITHUB_ENV"
+          echo "APK_NAME=${ZIP%.zip}" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.10.2
+
+      - name: Build
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: gradle assembleDebug --no-daemon
+
+      - name: Name the APK
+        run: cp "$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk" "$APK_NAME.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.APK_NAME }}-apk
+          path: ${{ env.APK_NAME }}.apk
+          if-no-files-found: error
